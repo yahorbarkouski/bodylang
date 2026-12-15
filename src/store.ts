@@ -3,7 +3,7 @@ import { Action, GuideStep } from "./actions/schemas";
 import { BodyState, reduce } from "./actions/reduce";
 import { traceLine } from "./actions/trace";
 import { ORGAN_HOME, systemById } from "./model/systems";
-import { DayDoc } from "./model/day";
+import type { DayContent, DayDoc } from "./model/day";
 import { LANES } from "./model/params";
 import type { MuscleGroup } from "./model/muscleGroups";
 import { ReplyLine } from "./model/readout";
@@ -11,7 +11,7 @@ import { followProcess, processesAt } from "./model/processes/processes";
 import { Process } from "./model/processes/line";
 import { simulate } from "./model/engine/simulate";
 import type { Body, Posture } from "./model/scenario";
-import { Trajectory } from "./model/engine/trajectory";
+import type { Trajectory } from "./model/engine/trajectory";
 import type { Theme } from "./look";
 import type { BuildStatus } from "./wire";
 
@@ -88,8 +88,8 @@ export interface Fixing {
 }
 
 export interface Derived {
-  trajectory: Trajectory;
-  whatIf: Trajectory | null;
+  trajectory: Trajectory<DayContent>;
+  whatIf: Trajectory<DayContent> | null;
 }
 
 export interface AppState extends Ui, Derived, BodyState {}
@@ -111,16 +111,10 @@ const initialBody: BodyState = {
   view: { system: "overview", process: null, focus: null, focusMuscle: null, whatIf: null },
 };
 
-function derive({ day, view }: BodyState): Derived {
-  return {
-    trajectory: simulate(day),
-    whatIf: view.whatIf ? simulate({ ...day, activities: view.whatIf.activities }) : null,
-  };
-}
-
 let state: AppState = {
   ...initialBody,
-  ...derive(initialBody),
+  trajectory: simulate(initialBody.day),
+  whatIf: null,
   t: initialBody.now,
   playing: false,
   playUntil: LANES.to,
@@ -167,9 +161,20 @@ export function setUi(patch: Partial<Ui>) {
 // What a turn and a reducer work on, without what the store derived from it.
 export const bodyOf = ({ day, now, view }: BodyState): BodyState => ({ day, now, view });
 
+// The reducer replaces the day on every edit. Applying a preview promotes that exact day and its curves.
+function trajectoryFor(day: DayContent) {
+  if (day === state.day) return state.trajectory;
+  if (day === state.whatIf?.scenario) return state.whatIf;
+  return simulate(day);
+}
+
 function setBodyState(next: BodyState, extra: Partial<Ui> = {}) {
-  const derived = next.day !== state.day || next.view.whatIf !== state.view.whatIf ? derive(next) : null;
-  const trajectory = derived?.trajectory ?? state.trajectory;
+  const trajectory = trajectoryFor(next.day);
+  let whatIf = state.whatIf;
+  if (next.day !== state.day || next.view.whatIf !== state.view.whatIf) {
+    const preview = next.view.whatIf;
+    whatIf = preview && simulate({ ...next.day, activities: preview.activities });
+  }
   const process = next.view.process === null ? null : followProcess(trajectory, next.view.process, Math.round(state.t));
   const walkthrough = process === next.view.process ? {} : { stop: null, touring: false };
   state = {
@@ -177,7 +182,8 @@ function setBodyState(next: BodyState, extra: Partial<Ui> = {}) {
     day: next.day,
     now: next.now,
     view: { ...next.view, process },
-    ...derived,
+    trajectory,
+    whatIf,
     ...walkthrough,
     ...extra,
   };
@@ -408,11 +414,11 @@ export function setAskCancel(cancel: (() => void) | null) {
 }
 
 export function applyWhatIf() {
-  const { whatIf } = state.view;
+  const { whatIf } = state;
   if (whatIf)
     setBodyState({
       ...bodyOf(state),
-      day: { ...state.day, activities: whatIf.activities },
+      day: whatIf.scenario,
       view: { ...state.view, whatIf: null },
     });
 }

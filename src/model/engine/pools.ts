@@ -20,7 +20,8 @@ import {
 } from "../params";
 import { ActivitySpan, Body, Posture, postureAt, Scenario } from "../scenario";
 import { alcoholVolumeL, Anthropometrics, anthropometrics } from "./anthropometrics";
-import { heldInGutKcal, newIntakeTrack, newSubstanceTrack, IntakeTrack, SubstanceTrack } from "./tracks";
+import { heldInGutKcal, type IntakeTrack } from "./tracks";
+import { DAY_SAMPLES } from "./trajectory";
 
 // What stays the same for one body across one run.
 export interface BodyConstants {
@@ -46,8 +47,7 @@ export interface BodyConstants {
 
 // What changes minute by minute, carried from one to the next.
 export interface Pools {
-  tracks: IntakeTrack[];
-  substanceTracks: SubstanceTrack[];
+  tracks: IntakeTrack[]; // in time order, only what has already been eaten
   glucose: number;
   previousGlucose: number;
   insulin: number;
@@ -115,7 +115,7 @@ export function bodyConstants(scenario: Scenario): BodyConstants {
   const { body } = scenario;
   const anthro = anthropometrics(body);
   const leadIn = leadInMinutes(scenario);
-  const minutes = leadIn + DAY.minutes + 1;
+  const minutes = leadIn + DAY_SAMPLES;
   const activities = [...scenario.activities].sort((a, b) => a.from - b.from);
   // Sorted so the same events give the same bits, whatever order they were told in.
   const events = [...(scenario.events ?? [])]
@@ -148,18 +148,13 @@ export function bodyConstants(scenario: Scenario): BodyConstants {
   };
 }
 
-export function startingPools(scenario: Scenario, constants: BodyConstants): Pools {
-  const { anthro, activities, leadIn, minutes } = constants;
+export function startingPools({ anthro, activities, leadIn }: BodyConstants): Pools {
   // The day before counts: last night's bedtime and how long ago you woke carry into sleep pressure.
   const wakingHoursYesterday = (DAY.sleepMin - DAY.wakeMin) / 60;
   const startsAwake = postureAt(activities, -leadIn) !== "sleeping";
   const hoursAwake = startsAwake ? wakingHoursYesterday + (1440 - DAY.sleepMin) / 60 : 0;
   return {
-    tracks: scenario.intakes
-      .slice()
-      .sort((a, b) => a.at - b.at)
-      .map((intake) => newIntakeTrack(intake, minutes)),
-    substanceTracks: scenario.substances.map((substance) => newSubstanceTrack(substance, minutes)),
+    tracks: [],
     // Slow pools settle across a simulated night before the visible day starts.
     glucose: anthro.baselineGlucose,
     previousGlucose: anthro.baselineGlucose,

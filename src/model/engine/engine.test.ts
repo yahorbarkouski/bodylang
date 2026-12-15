@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { GUT, HEART } from "../params";
+import { DAY, GUT, HEART } from "../params";
 import { processesAt } from "../processes/processes";
 import { foodKcalOf, POSTURES } from "../scenario";
 import { hm, NO_NUTRIENTS } from "../testKit";
-import { SCENARIOS } from "../testScenarios";
+import { coffee, day, ibuprofen, pizza, SCENARIOS } from "../testScenarios";
 import { maxHeartRate } from "../events/muscles";
 import { heartFromCaffeine, heartFromDigestion } from "./heart";
 import { simulate } from "./simulate";
-import { LEDGER_KEYS, ledgerAt, SERIES, value } from "./trajectory";
+import { caffeineLedgerAt, intakeFlowsAt, LEDGER_KEYS, ledgerAt, SERIES, substanceLedgerAt, value } from "./trajectory";
 
 const EVERY_DAY = Object.entries(SCENARIOS).map(([name, scenario]) => [name, simulate(scenario)] as const);
 const SAMPLES = Array.from({ length: 60 }, (_, i) => i * 30);
@@ -41,6 +41,60 @@ describe.each(EVERY_DAY)("%s", (_name, tr) => {
         expect(total).toBeLessThanOrEqual((eaten + fiberKcal) * 1.02 + 1);
       }
     }
+  });
+});
+
+describe("recording a day", () => {
+  const midnightSnack = (at: number) => {
+    const intakes = [coffee, pizza].map((item) => ({ ...item, at }));
+    return simulate(day(intakes, { substances: [{ ...ibuprofen, at }] }));
+  };
+  const late = midnightSnack(-30);
+
+  it("keeps the first and last minutes without retaining yesterday's output buffers", () => {
+    const food = late.intakeLedgers.get(coffee.id)!;
+    const pill = late.substances.get(ibuprofen.id)!;
+    for (const curve of [
+      ...Object.values(late.series),
+      food.ledger,
+      food.caffeineLedger,
+      food.flows,
+      pill.series,
+      pill.ledger,
+    ]) {
+      expect(curve.byteLength).toBe(curve.buffer.byteLength);
+    }
+    expect(late.series.hr).toHaveLength(DAY.minutes + 1);
+    expect(late.series.hr[DAY.minutes]).toBeGreaterThan(0);
+    expect(pill.series).toHaveLength(DAY.minutes + 1);
+    expect(pill.series[DAY.minutes]).toBeGreaterThan(0);
+  });
+
+  it("keeps a late meal and dose in sync across midnight", () => {
+    const yesterday = midnightSnack(hm(23, 30));
+    for (const t of [0, 1, 60, 360]) {
+      const then = hm(24) + t;
+      expect(caffeineLedgerAt(late, coffee.id, t)).toEqual(caffeineLedgerAt(yesterday, coffee.id, then));
+      expect(intakeFlowsAt(late, pizza.id, t)!.stomachFat).toBe(intakeFlowsAt(yesterday, pizza.id, then)!.stomachFat);
+      expect(substanceLedgerAt(late, ibuprofen.id, t)).toEqual(substanceLedgerAt(yesterday, ibuprofen.id, then));
+      expect(late.substances.get(ibuprofen.id)!.series[t]).toBe(yesterday.substances.get(ibuprofen.id)!.series[then]);
+    }
+  });
+
+  it("keeps today's events on time when a dose starts the simulation two days earlier", () => {
+    const cold = SCENARIOS["a cold"];
+    const tr = simulate({ ...cold, substances: [{ ...ibuprofen, at: -hm(25) }] });
+    expect(tr.substances.get(ibuprofen.id)!.series[0]).toBeGreaterThan(0);
+    expect(tr.series.immune[hm(12)]).toBeGreaterThan(0);
+    expect(tr.series.immune).toEqual(simulate(cold).series.immune);
+  });
+
+  it("leaves future meals empty until their minute, even when logged out of order", () => {
+    const tr = simulate(day([{ ...pizza, at: DAY.minutes }, coffee]));
+    expect(caffeineLedgerAt(tr, coffee.id, coffee.at - 1)!.stomach).toBe(0);
+    expect(caffeineLedgerAt(tr, coffee.id, coffee.at)!.stomach).toBeGreaterThan(0);
+    expect(ledgerAt(tr, pizza.id, DAY.minutes - 1)!.stomach).toBe(0);
+    expect(ledgerAt(tr, pizza.id, DAY.minutes)!.stomach).toBeGreaterThan(0);
   });
 });
 

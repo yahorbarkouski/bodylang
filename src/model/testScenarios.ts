@@ -136,7 +136,7 @@ const latte = food("latte", "Latte", hm(9), {
   caffeineMg: 80,
   liquid: true,
 });
-const ibuprofen: CustomSubstance = {
+export const ibuprofen: CustomSubstance = {
   id: "ibuprofen",
   label: "Ibuprofen",
   at: hm(13),

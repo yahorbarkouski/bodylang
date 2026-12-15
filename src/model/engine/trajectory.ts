@@ -4,6 +4,9 @@ import { DAY } from "../params";
 import type { CustomSubstance, Scenario } from "../scenario";
 import { alcoholVolumeL, type Anthropometrics } from "./anthropometrics";
 
+// The first reading is at midnight and the last is at the end of the forecast.
+export const DAY_SAMPLES = DAY.minutes + 1;
+
 export const SERIES = [
   "glucose",
   "insulin",
@@ -107,8 +110,8 @@ const FLOW_KEYS = [
 ] as const;
 export const FLOW_SIZE = FLOW_KEYS.length;
 
-export interface Trajectory {
-  scenario: Scenario;
+export interface Trajectory<S extends Scenario = Scenario> {
+  scenario: S;
   anthro: Anthropometrics;
   series: Record<SeriesName, Float32Array>;
   intakeLedgers: Map<

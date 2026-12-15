@@ -1,11 +1,17 @@
 import { CAFFEINE, GLUCOSE, GUT, KCAL_PER_G, STOMACH, SUBSTANCE_STEP, COUPLING } from "../params";
-import { availableCarbsG } from "../scenario";
+import { availableCarbsG, type CustomSubstance } from "../scenario";
 import type { BodyConstants, Minute, Pools } from "./pools";
+import type { IntakeTrack } from "./tracks";
+import { DAY_SAMPLES } from "./trajectory";
 
 const { carb: CARB, protein: PROTEIN_KCAL, fat: FAT } = KCAL_PER_G;
 
-export function ingest({ tracks, substanceTracks }: Pools, t: number) {
-  for (const k of tracks) {
+// The tracks are sorted once. All the steps that follow can skip meals still to come.
+export function ingest({ tracks }: Pools, all: readonly IntakeTrack[], t: number) {
+  while (tracks.length < all.length) {
+    const k = all[tracks.length];
+    if (k.intake.at > t) break;
+    tracks.push(k);
     if (k.intake.at === t) {
       k.stomachCarb += availableCarbsG(k.intake);
       k.stomachFat += k.intake.fatG;
@@ -15,9 +21,6 @@ export function ingest({ tracks, substanceTracks }: Pools, t: number) {
       k.stomachCaffeine += k.intake.caffeineMg;
       k.stomachAlcohol += k.intake.alcoholG;
     }
-  }
-  for (const s of substanceTracks) {
-    if (s.substance.at === t) s.gut += s.substance.doseMg * s.substance.bioavailability;
   }
 }
 
@@ -32,14 +35,16 @@ export interface Emptying {
 export function emptyStomach({ tracks }: Pools, { t, posture, stress }: Minute): Emptying {
   let solidKcal = 0;
   let fatKcal = 0;
+  let fiberG = 0;
   let latestSolidAt = -Infinity;
   let liquidKcal = 0;
   for (const k of tracks) {
     const e = k.stomachCarb * CARB + k.stomachProtein * PROTEIN_KCAL + k.stomachFat * FAT;
     solidKcal += e;
     fatKcal += k.stomachFat * FAT;
+    fiberG += k.stomachFiber;
     if (k.intake.liquid) liquidKcal += e;
-    else if (e > STOMACH.solidCountsFromKcal && k.intake.at <= t) latestSolidAt = Math.max(latestSolidAt, k.intake.at);
+    else if (e > STOMACH.solidCountsFromKcal) latestSolidAt = Math.max(latestSolidAt, k.intake.at);
   }
   const fatFraction = solidKcal > 0 ? fatKcal / solidKcal : 0;
   let energyRate = 0;
@@ -47,9 +52,7 @@ export function emptyStomach({ tracks }: Pools, { t, posture, stress }: Minute):
     energyRate =
       (STOMACH.energyRateKcalPerMin + STOMACH.energyRateSizeGain * solidKcal) * (1 - STOMACH.fatSlowdown * fatFraction);
     energyRate *= 1 + (STOMACH.sugaryDrinkRateGain - 1) * (liquidKcal / solidKcal);
-    energyRate /=
-      1 +
-      STOMACH.fibreSlowdownPerGPer1000Kcal * (tracks.reduce((sum, k) => sum + k.stomachFiber, 0) / solidKcal) * 1000;
+    energyRate /= 1 + STOMACH.fibreSlowdownPerGPer1000Kcal * (fiberG / solidKcal) * 1000;
     if (posture === "walking") energyRate *= 1 + STOMACH.walkSpeedup;
     if (posture === "running") energyRate *= 1 - STOMACH.hardRunSlowdown;
     energyRate *= 1 - COUPLING.stressSlowsEmptying * stress;
@@ -178,22 +181,31 @@ function absorptionRateForTmax(tmaxMin: number, ke: number): number {
   return (lo + hi) / 2;
 }
 
-// A one-compartment oral model whose absorption rate reproduces the requested tmax.
-export function stepSubstances({ substanceTracks }: Pools, { body }: BodyConstants, i: number) {
-  for (const s of substanceTracks) {
-    const ke = Math.min(SUBSTANCE_STEP.maxClearancePerMin, Math.LN2 / (s.substance.halfLifeH * 60));
-    const ka = absorptionRateForTmax(s.substance.tmaxMin, ke);
-    const absorbed = s.gut * ka;
-    s.gut -= absorbed;
-    s.body += absorbed;
-    const cleared = s.body * ke;
-    s.body -= cleared;
-    s.cleared += cleared;
-    s.series[i] = s.body / (s.substance.volumeLPerKg * body.weightKg);
-    s.ledger[i * 3] = s.gut;
-    s.ledger[i * 3 + 1] = s.body;
-    s.ledger[i * 3 + 2] = s.cleared;
+// A custom dose follows its own one-compartment model. Its rates stay fixed for the whole run.
+export function substanceCurve(substance: CustomSubstance, { body, leadIn }: BodyConstants) {
+  const ke = Math.min(SUBSTANCE_STEP.maxClearancePerMin, Math.LN2 / (substance.halfLifeH * 60));
+  const ka = absorptionRateForTmax(substance.tmaxMin, ke);
+  const volumeL = substance.volumeLPerKg * body.weightKg;
+  const series = new Float32Array(DAY_SAMPLES);
+  const ledger = new Float32Array(DAY_SAMPLES * 3);
+  let gut = 0;
+  let inBody = 0;
+  let cleared = 0;
+  for (let t = -leadIn; t < DAY_SAMPLES; t++) {
+    if (t === substance.at) gut += substance.doseMg * substance.bioavailability;
+    const absorbed = gut * ka;
+    gut -= absorbed;
+    inBody += absorbed;
+    const out = inBody * ke;
+    inBody -= out;
+    cleared += out;
+    if (t < 0) continue;
+    series[t] = inBody / volumeL;
+    ledger[t * 3] = gut;
+    ledger[t * 3 + 1] = inBody;
+    ledger[t * 3 + 2] = cleared;
   }
+  return { series, ledger, substance };
 }
 
 export interface CaffeineLevels {

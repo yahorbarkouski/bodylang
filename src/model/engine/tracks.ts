@@ -1,6 +1,6 @@
 import { KCAL_PER_G } from "../params";
-import { CustomSubstance, Intake, kcalOf } from "../scenario";
-import { FLOW_SIZE, LEDGER_SIZE } from "./trajectory";
+import { type Intake, kcalOf } from "../scenario";
+import { DAY_SAMPLES, FLOW_SIZE, LEDGER_SIZE } from "./trajectory";
 
 // One thing eaten, followed through the body.
 export interface IntakeTrack {
@@ -33,16 +33,7 @@ export interface IntakeTrack {
   alcoholAbsorbed: number;
 }
 
-export interface SubstanceTrack {
-  substance: CustomSubstance;
-  gut: number;
-  body: number;
-  cleared: number;
-  series: Float32Array; // mg/L per minute
-  ledger: Float32Array; // gut, body, cleared per minute
-}
-
-export const newIntakeTrack = (intake: Intake, minutes: number): IntakeTrack => ({
+export const newIntakeTrack = (intake: Intake): IntakeTrack => ({
   intake,
   kcal: kcalOf(intake),
   stomachCarb: 0,
@@ -61,24 +52,15 @@ export const newIntakeTrack = (intake: Intake, minutes: number): IntakeTrack => 
   bloodFatG: 0,
   bloodAminoG: 0,
   dest: { liver: 0, muscle: 0, fat: 0, burned: 0, colon: 0 },
-  ledger: new Float32Array(minutes * LEDGER_SIZE),
-  caffeineLedger: new Float32Array(minutes * 4),
+  ledger: new Float32Array(DAY_SAMPLES * LEDGER_SIZE),
+  caffeineLedger: new Float32Array(DAY_SAMPLES * 4),
   caffeineBody: 0,
   caffeineCleared: 0,
-  flows: new Float32Array(minutes * FLOW_SIZE),
+  flows: new Float32Array(DAY_SAMPLES * FLOW_SIZE),
   carbsAbsorbedPerMin: 0,
   fatAbsorbedPerMin: 0,
   fatCleared: 0,
   alcoholAbsorbed: 0,
-});
-
-export const newSubstanceTrack = (substance: CustomSubstance, minutes: number): SubstanceTrack => ({
-  substance,
-  gut: 0,
-  body: 0,
-  cleared: 0,
-  series: new Float32Array(minutes),
-  ledger: new Float32Array(minutes * 3),
 });
 
 const { carb: CARB, protein: PROTEIN_KCAL, fat: FAT } = KCAL_PER_G;

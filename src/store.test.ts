@@ -1,8 +1,20 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { firstDay } from "./model/day";
-import { dayDocOf, dispatch, enterAsk, getState, leaveAsk, restoreDay, setClock, setUi } from "./store";
+import {
+  applyWhatIf,
+  clearWhatIf,
+  dayDocOf,
+  dispatch,
+  enterAsk,
+  getState,
+  leaveAsk,
+  restoreDay,
+  setClock,
+  setUi,
+} from "./store";
 
 const body = { sex: "female", age: 41, heightCm: 170, weightKg: 62 } as const;
+const walk = { name: "what_if", args: { label: "Walk", posture: "walking", from: 720, until: 735 } } as const;
 const coffee = {
   id: "coffee",
   label: "Coffee",
@@ -59,6 +71,52 @@ describe("your day and the store", () => {
     const before = getState().trajectory;
     setClock(12 * 60 + 5);
     expect(getState().trajectory).toBe(before);
+  });
+
+  it("keeps the day's curves while previewing, replacing and dismissing a walk", () => {
+    const { trajectory } = getState();
+    dispatch(walk);
+    const preview = getState().whatIf;
+    expect(preview?.series.hr[725]).toBeGreaterThan(trajectory.series.hr[725]);
+    expect(getState().trajectory).toBe(trajectory);
+    setClock(721);
+    expect(getState().whatIf).toBe(preview);
+    dispatch({ ...walk, args: { ...walk.args, from: 730 } });
+    expect(getState().whatIf?.series.hr[725]).toBe(trajectory.series.hr[725]);
+    clearWhatIf();
+    expect(getState().trajectory).toBe(trajectory);
+    expect(getState().whatIf).toBeNull();
+  });
+
+  it("updates both days after a log and uses the latest preview when applied", () => {
+    dispatch(walk);
+    const before = getState();
+    dispatch({ name: "log_intake", args: coffee });
+    const { trajectory, whatIf } = getState();
+    expect(trajectory).not.toBe(before.trajectory);
+    expect(whatIf).not.toBe(before.whatIf);
+    expect(whatIf?.series.caffeine[725]).toBeGreaterThan(0);
+    applyWhatIf();
+    const after = getState();
+    expect(after.trajectory).toBe(whatIf);
+    expect(after.day).toBe(whatIf?.scenario);
+    expect(after.whatIf).toBeNull();
+    expect(after.view.whatIf).toBeNull();
+    expect(dayDocOf(after)?.assumptions.coffee).toBe("One cup");
+  });
+
+  it("restores the real preview after applying a different one in Ask", () => {
+    dispatch(walk);
+    const before = getState();
+    enterAsk();
+    expect(getState().whatIf).toBeNull();
+    dispatch({ ...walk, args: { ...walk.args, posture: "running" } });
+    applyWhatIf();
+    expect(dayDocOf(getState())).toBeNull();
+    leaveAsk();
+    expect(getState().day).toBe(before.day);
+    expect(getState().trajectory).toBe(before.trajectory);
+    expect(getState().whatIf).toBe(before.whatIf);
   });
 
   it("has nothing to save while you explore", () => {
