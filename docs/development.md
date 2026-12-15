@@ -14,6 +14,10 @@ Your own days live in `~/.bodylang/days`. To test the app without touching them,
 BODYLANG_DATA=/tmp/bodylang-test pnpm exec vite --port 5199
 ```
 
+## Publishing the demo
+
+Every push to `main` on GitHub starts a Vercel build. [`vercel.json`](../vercel.json) runs `pnpm check` and then `pnpm build:site`. If both pass, Vercel publishes `dist/site` to [bodylang.vercel.app](https://bodylang.vercel.app). If either fails, the previous version stays live. Open the Vercel check on the commit in GitHub to see the build log.
+
 ## Where things are
 
 | Path | What it holds |
