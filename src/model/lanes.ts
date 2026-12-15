@@ -551,8 +551,7 @@ export function fitWindow(lanes: Lane[], now: number): { from: number; to: numbe
 }
 
 export type MuscleSubject =
-  | { kind: "one"; group: MuscleGroup }
-  | { kind: "worked"; groups: readonly MuscleGroup[] | null };
+  { kind: "one"; group: MuscleGroup } | { kind: "worked"; groups: readonly MuscleGroup[] | null };
 
 export interface Recovery {
   span: Span;

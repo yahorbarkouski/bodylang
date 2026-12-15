@@ -21,15 +21,7 @@ export const ORGANS = [
 export type OrganId = (typeof ORGANS)[number];
 
 export type SystemId =
-  | "overview"
-  | "digestion"
-  | "energy"
-  | "circulation"
-  | "muscles"
-  | "brain"
-  | "immune"
-  | "clearing"
-  | "reproductive";
+  "overview" | "digestion" | "energy" | "circulation" | "muscles" | "brain" | "immune" | "clearing" | "reproductive";
 
 // Named paths through the body, defined in src/scene/routes.ts. A stop lists the ones leading to it.
 export const ROUTE_IDS = [

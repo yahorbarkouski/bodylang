@@ -45,13 +45,7 @@ export interface SceneInput {
 
 // Anything on the body the interface can put a label on.
 export type AnchorId =
-  | OrganId
-  | `muscle:${MuscleGroup}`
-  | "thymus"
-  | "gallbladder"
-  | "adrenal_L"
-  | "airway"
-  | `lymph:${LymphCluster}`;
+  OrganId | `muscle:${MuscleGroup}` | "thymus" | "gallbladder" | "adrenal_L" | "airway" | `lymph:${LymphCluster}`;
 
 // The parts with no organ of their own that a page names, and what it calls them. The second adrenal shares the first's label.
 const PART_LABELS = { thymus: "Thymus", gallbladder: "Gallbladder", adrenal_L: "Adrenal glands" } as const;
